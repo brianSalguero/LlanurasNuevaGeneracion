@@ -111,6 +111,7 @@ export default function MisCuotas({ session }: Props) {
 
             let estado:
                 | "pagado"
+                | "perdonada"
                 | "actual"
                 | "futuro"
                 | "no_corresponde" =
@@ -140,12 +141,14 @@ export default function MisCuotas({ session }: Props) {
             }
 
             /*
-             * Si la cuota existe en Supabase,
-             * está pagada.
-             */
+            * Si existe la cuota en Supabase,
+            * comprobamos si está pagada o perdonada.
+            */
 
             else if (cuota) {
-                estado = "pagado";
+                estado = cuota.cuota_perdonada === true
+                    ? "perdonada"
+                    : "pagado";
             }
 
             /*
@@ -188,7 +191,18 @@ export default function MisCuotas({ session }: Props) {
      * ==========================================
      */
 
-    const totalPagadas = cuotas.length;
+    // Cuotas realmente pagadas
+    const totalPagadas = meses.filter(
+        (m) => m.estado === "pagado"
+    ).length;
+
+    // Cuotas perdonadas
+    const totalPerdonadas = meses.filter(
+        (m) => m.estado === "perdonada"
+    ).length;
+
+    // Cuotas que ya no están pendientes
+    const totalResueltas = totalPagadas + totalPerdonadas;
 
     /*
      * ==========================================
@@ -199,15 +213,17 @@ export default function MisCuotas({ session }: Props) {
     const porcentaje =
         numMeses > 0
             ? Math.min(
-                (totalPagadas / numMeses) * 100,
+                (totalResueltas / numMeses) * 100,
                 100
             )
             : 0;
 
     const ultimaCuota =
-        cuotas.length > 0
-            ? cuotas[cuotas.length - 1]
-            : null;
+        [...cuotas]
+            .reverse()
+            .find(
+                (cuota) => cuota.cuota_perdonada !== true
+            ) ?? null;
 
     /*
      * Buscamos la primera cuota pendiente.
@@ -257,11 +273,10 @@ export default function MisCuotas({ session }: Props) {
                     </p>
 
                     <h2
-                        className={`text-2xl md:text-3xl font-bold mt-2 ${
-                            proximaPendiente
-                                ? "text-red-500"
-                                : "text-green-600"
-                        }`}
+                        className={`text-2xl md:text-3xl font-bold mt-2 ${proximaPendiente
+                            ? "text-red-500"
+                            : "text-green-600"
+                            }`}
                     >
                         {estadoGeneral}
                     </h2>
@@ -282,7 +297,7 @@ export default function MisCuotas({ session }: Props) {
                             {" "}
                             {proximaPendiente
                                 ? `${proximaPendiente.nombre} ${anioActual}`
-                                : "Todas pagadas"}
+                                : "Al corriente"}
                         </span>
                     </p>
 
@@ -305,7 +320,19 @@ export default function MisCuotas({ session }: Props) {
                     </div>
 
                     <p className="mt-3 text-center lg:text-left font-semibold text-slate-700 dark:text-white">
-                        {totalPagadas} / {numMeses} cuotas pagadas
+                        {totalResueltas} / {numMeses} cuotas resueltas
+                    </p>
+
+                    <p className="mt-2 text-sm text-center lg:text-left">
+                        <span className="text-green-600 dark:text-green-400">
+                            {totalPagadas} pagadas
+                        </span>
+
+                        {" · "}
+
+                        <span className="text-blue-600 dark:text-blue-400">
+                            {totalPerdonadas} perdonadas
+                        </span>
                     </p>
 
                 </div>
@@ -340,7 +367,7 @@ export default function MisCuotas({ session }: Props) {
                                 </p>
 
                                 <p className="text-3xl font-bold text-slate-800 dark:text-white mt-1">
-                                    {totalPagadas}/{numMeses}
+                                    {totalResueltas}/{numMeses}
                                 </p>
                             </div>
 
@@ -423,7 +450,43 @@ export default function MisCuotas({ session }: Props) {
                             </div>
 
                         </div>
+                        {/* Meses perdonados */}
+                        {totalPerdonadas > 0 && (
+                            <div className="mt-6">
 
+                                <p className="text-sm text-slate-500 mb-3">
+                                    Meses perdonados
+                                </p>
+
+                                <div className="flex flex-wrap gap-2">
+
+                                    {meses
+                                        .filter(m => m.estado === "perdonada")
+                                        .map(m => (
+
+                                            <span
+                                                key={m.numeroMes}
+                                                className="
+                            px-3
+                            py-1.5
+                            rounded-full
+                            bg-blue-100
+                            dark:bg-blue-950
+                            text-blue-700
+                            dark:text-blue-400
+                            text-sm
+                            font-semibold
+                        "
+                                            >
+                                                {m.nombre.slice(0, 3)}
+                                            </span>
+
+                                        ))}
+
+                                </div>
+
+                            </div>
+                        )}
                         {/* Próxima cuota */}
                         <div className="
                             mt-6
@@ -441,7 +504,7 @@ export default function MisCuotas({ session }: Props) {
 
                                 {proximaPendiente
                                     ? `${proximaPendiente.nombre} ${anioActual}`
-                                    : "Todas pagadas 🎉"}
+                                    : "Al corriente 🎉"}
 
                             </p>
 
@@ -468,18 +531,22 @@ export default function MisCuotas({ session }: Props) {
                                 ? "bg-slate-200 border-slate-300 dark:bg-slate-800 dark:border-slate-700 opacity-50"
                                 : mes.estado === "pagado"
                                     ? "bg-green-50 border-green-300 dark:bg-green-950/30 dark:border-green-700"
-                                    : mes.estado === "actual"
-                                        ? "bg-amber-50 border-amber-300 dark:bg-amber-950/30 dark:border-amber-700"
-                                        : "bg-slate-50 border-slate-300 dark:bg-slate-900 dark:border-slate-700";
+                                    : mes.estado === "perdonada"
+                                        ? "bg-blue-50 border-blue-300 dark:bg-blue-950/30 dark:border-blue-700"
+                                        : mes.estado === "actual"
+                                            ? "bg-amber-50 border-amber-300 dark:bg-amber-950/30 dark:border-amber-700"
+                                            : "bg-slate-50 border-slate-300 dark:bg-slate-900 dark:border-slate-700";
 
                         const texto =
                             mes.estado === "no_corresponde"
                                 ? "— No corresponde"
                                 : mes.estado === "pagado"
                                     ? "✅ Pagada"
-                                    : mes.estado === "actual"
-                                        ? "🕒 Pendiente"
-                                        : "— Próximamente";
+                                    : mes.estado === "perdonada"
+                                        ? "Perdonada"
+                                        : mes.estado === "actual"
+                                            ? "🕒 Pendiente"
+                                            : "— Próximamente";
 
                         return (
                             <div
@@ -505,14 +572,31 @@ export default function MisCuotas({ session }: Props) {
                                 {mes.cuota && (
                                     <>
                                         <p className="mt-4 text-sm text-slate-500">
-                                            Pagada el{" "}
-                                            {new Date(mes.cuota.fecha)
-                                                .toLocaleDateString("es-ES")}
+
+                                            {mes.cuota.cuota_perdonada === true
+                                                ? "Perdonada el "
+                                                : "Pagada el "}
+
+                                            {mes.cuota.fecha
+                                                ? new Date(mes.cuota.fecha)
+                                                    .toLocaleDateString("es-ES")
+                                                : "Sin fecha"}
+
                                         </p>
 
-                                        <p className="mt-1 font-semibold text-green-600">
-                                            {Number(mes.cuota.importe).toFixed(2)} €
-                                        </p>
+                                        {mes.cuota.cuota_perdonada === true ? (
+
+                                            <p className="mt-1 font-semibold text-blue-600 dark:text-blue-400">
+                                                No requiere pago
+                                            </p>
+
+                                        ) : (
+
+                                            <p className="mt-1 font-semibold text-green-600">
+                                                {Number(mes.cuota.importe).toFixed(2)} €
+                                            </p>
+
+                                        )}
                                     </>
                                 )}
 
@@ -528,7 +612,7 @@ export default function MisCuotas({ session }: Props) {
             <div className="mt-10 bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 p-8">
 
                 <h2 className="text-2xl font-bold text-slate-800 dark:text-white mb-6">
-                    Historial de pagos
+                    Historial de cuotas
                 </h2>
 
                 {cuotas.length === 0 ? (
@@ -578,13 +662,27 @@ export default function MisCuotas({ session }: Props) {
                                         </div>
 
                                         <div className="flex justify-between mt-3">
+
                                             <span className="text-slate-500">
-                                                Importe
+                                                {cuota.cuota_perdonada === true
+                                                    ? "Estado"
+                                                    : "Importe"}
                                             </span>
 
-                                            <span className="font-bold text-green-600">
-                                                {Number(cuota.importe).toFixed(2)} €
-                                            </span>
+                                            {cuota.cuota_perdonada === true ? (
+
+                                                <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm">
+                                                    Perdonada
+                                                </span>
+
+                                            ) : (
+
+                                                <span className="font-bold text-green-600">
+                                                    {Number(cuota.importe).toFixed(2)} €
+                                                </span>
+
+                                            )}
+
                                         </div>
                                     </div>
 
@@ -608,7 +706,7 @@ export default function MisCuotas({ session }: Props) {
                                         </th>
 
                                         <th className="text-right py-3">
-                                            Importe
+                                            Importe / Estado
                                         </th>
                                     </tr>
                                 </thead>
@@ -638,8 +736,22 @@ export default function MisCuotas({ session }: Props) {
                                                     {cuota.anio}
                                                 </td>
 
-                                                <td className="text-right font-semibold text-green-600">
-                                                    {Number(cuota.importe).toFixed(2)} €
+                                                <td className="text-right">
+
+                                                    {cuota.cuota_perdonada === true ? (
+
+                                                        <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm">
+                                                            Perdonada
+                                                        </span>
+
+                                                    ) : (
+
+                                                        <span className="font-semibold text-green-600">
+                                                            {Number(cuota.importe).toFixed(2)} €
+                                                        </span>
+
+                                                    )}
+
                                                 </td>
                                             </tr>
 

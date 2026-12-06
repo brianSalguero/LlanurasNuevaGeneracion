@@ -10,6 +10,7 @@ export async function POST(req: NextRequest) {
       .from("integrantes")
       .select("*")
       .eq("usuario", usuario)
+      .eq("obsoleto", false)
       .single();
 
     const hashFalso =
@@ -18,7 +19,12 @@ export async function POST(req: NextRequest) {
     const hash = integrante?.contrasena ?? hashFalso;
     const passwordCorrecta = await bcrypt.compare(password, hash);
 
-    if (error || !integrante || !passwordCorrecta) {
+    if (
+      error ||
+      !integrante ||
+      integrante.obsoleto !== false ||
+      !passwordCorrecta
+    ) {
       return NextResponse.json(
         {
           success: false,

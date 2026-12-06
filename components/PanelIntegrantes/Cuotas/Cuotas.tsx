@@ -18,6 +18,12 @@ type Cuota = {
     integrante_id: number;
     mes: number;
     anio: number;
+    cuota_perdonada: boolean | null;
+};
+
+type MesSeleccionado = {
+    mes: number;
+    cuota_perdonada: boolean;
 };
 
 type Props = {
@@ -63,7 +69,7 @@ export default function Cuotas({ integrantes, session }: Props) {
     // Contar cuotas pagadas
     // =========================
 
-    const cuotasPagadas = (integranteId: number) => {
+    const contarCuotas = (integranteId: number, perdonadas: boolean = false) => {
         const integrante = integrantes.find(
             (i) => i.id === integranteId
         );
@@ -89,6 +95,10 @@ export default function Cuotas({ integrantes, session }: Props) {
          */
         return cuotas.filter((c) => {
             if (c.integrante_id !== integranteId) {
+                return false;
+            }
+            // Diferenciar cuotas pagadas y perdonadas
+            if ((c.cuota_perdonada === true) !== perdonadas) {
                 return false;
             }
 
@@ -120,77 +130,164 @@ export default function Cuotas({ integrantes, session }: Props) {
         }).length;
     };
 
+    const cuotasPagadas = (integranteId: number) => {
+        return contarCuotas(integranteId, false);
+    };
+
+    const cuotasPerdonadas = (integranteId: number) => {
+        return contarCuotas(integranteId, true);
+    };
+
     // =========================
     // Registrar cuota
     // =========================
 
     const guardarMeses = async (
         anio: number,
-        meses: number[]
+        meses: MesSeleccionado[]
     ) => {
         if (!integranteSeleccionado) return;
+        // Fecha desde la que debe pagar cuotas
+        const fechaInicio = integranteSeleccionado.inicio_cuotas
+            ? new Date(integranteSeleccionado.inicio_cuotas)
+            : new Date(integranteSeleccionado.fecha_alta);
+
+        const anioInicio = fechaInicio.getFullYear();
+        const mesInicio = fechaInicio.getMonth() + 1;
+
+        // Comprobar si un mes corresponde al integrante
+        const mesValido = (mes: number) => {
+
+            if (anio < anioInicio) {
+                return false;
+            }
+
+            if (anio === anioInicio && mes < mesInicio) {
+                return false;
+            }
+
+            return true;
+        };
 
         try {
-            // Id del usuario que está realizando la operación
             const responsable_id = session.id;
 
             // Cuotas actuales del integrante para ese año
             const cuotasActuales = cuotas.filter(
                 (c) =>
                     c.integrante_id === integranteSeleccionado.id &&
-                    c.anio === anio
+                    c.anio === anio &&
+                    mesValido(c.mes)
             );
 
-            // INSERTAR las nuevas
-            for (const mes of meses) {
-                const existe = cuotasActuales.some(
-                    (c) => c.mes === mes
+            // INSERTAR O MODIFICAR CUOTAS
+            for (const seleccion of meses) {
+
+                // Ignorar meses anteriores al inicio de cuotas
+                if (!mesValido(seleccion.mes)) continue;
+
+                const cuotaExistente = cuotasActuales.find(
+                    (c) => c.mes === seleccion.mes
                 );
 
-                if (!existe) {
-                    await fetch("/api/cuotas", {
+                // INSERTAR NUEVA CUOTA
+                if (!cuotaExistente) {
+
+                    const res = await fetch("/api/cuotas", {
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json",
                         },
                         body: JSON.stringify({
-                            integrante_id:
-                                integranteSeleccionado.id,
-                            mes,
+                            integrante_id: integranteSeleccionado.id,
+                            mes: seleccion.mes,
                             anio,
                             responsable_id,
+                            cuota_perdonada:
+                                seleccion.cuota_perdonada,
                         }),
                     });
+
+                    if (!res.ok) {
+                        throw new Error(
+                            "No se ha podido registrar la cuota."
+                        );
+                    }
+
+                    // MODIFICAR CUOTA EXISTENTE
+                } else if (
+                    (cuotaExistente.cuota_perdonada === true) !==
+                    seleccion.cuota_perdonada
+                ) {
+
+                    const res = await fetch("/api/cuotas", {
+                        method: "PATCH",
+                        headers: {
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            integrante_id: integranteSeleccionado.id,
+                            mes: seleccion.mes,
+                            anio,
+                            responsable_id,
+                            cuota_perdonada:
+                                seleccion.cuota_perdonada,
+                        }),
+                    });
+
+                    if (!res.ok) {
+                        throw new Error(
+                            "No se ha podido modificar la cuota."
+                        );
+                    }
                 }
             }
 
-            // ELIMINAR las desmarcadas
+            // ELIMINAR LAS CUOTAS DESELECCIONADAS
             for (const cuota of cuotasActuales) {
-                const sigueSeleccionada =
-                    meses.includes(cuota.mes);
+
+                const sigueSeleccionada = meses.some(
+                    (m) => m.mes === cuota.mes
+                );
 
                 if (!sigueSeleccionada) {
-                    await fetch("/api/cuotas", {
+
+                    const res = await fetch("/api/cuotas", {
                         method: "DELETE",
                         headers: {
                             "Content-Type": "application/json",
                         },
                         body: JSON.stringify({
-                            integrante_id:
-                                integranteSeleccionado.id,
+                            integrante_id: integranteSeleccionado.id,
                             mes: cuota.mes,
                             anio,
                             responsable_id,
                         }),
                     });
+
+                    if (!res.ok) {
+                        throw new Error(
+                            "No se ha podido eliminar la cuota."
+                        );
+                    }
                 }
             }
 
             await cargarCuotas();
 
         } catch (error) {
+
             console.error(error);
-            alert("Ha ocurrido un error.");
+
+            // Actualizar los datos por si alguna operación
+            // anterior se ha guardado correctamente.
+            await cargarCuotas();
+
+            alert(
+                "Ha ocurrido un error al guardar las cuotas."
+            );
+
+            throw error;
         }
     };
 
@@ -271,6 +368,9 @@ export default function Cuotas({ integrantes, session }: Props) {
                             key={integrante.id}
                             integrante={integrante}
                             cuotasPagadas={cuotasPagadas(
+                                integrante.id
+                            )}
+                            cuotasPerdonadas={cuotasPerdonadas(
                                 integrante.id
                             )}
                             onClick={() =>

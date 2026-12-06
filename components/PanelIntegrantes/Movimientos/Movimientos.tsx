@@ -72,7 +72,8 @@ export default function Movimientos({ session }: DashboardProps) {
     const fetchCuotas = async () => {
         const { data, error } = await supabase
             .from("cuotas")
-            .select("importe");
+            .select("importe")
+            .or("cuota_perdonada.eq.false,cuota_perdonada.is.null");
 
         if (error) {
             console.error("Error obteniendo cuotas:", error);
@@ -256,7 +257,10 @@ export default function Movimientos({ session }: DashboardProps) {
     ) => {
         return (
             movimiento.tipo === "ingreso" ||
-            movimiento.tipo === "cuota"
+            (
+                movimiento.tipo === "cuota" &&
+                Number(movimiento.importe) > 0
+            )
         );
     };
 
@@ -553,8 +557,8 @@ export default function Movimientos({ session }: DashboardProps) {
                                             }`}
                                     >
                                         {ingreso ? "+" : "-"}
-                                        {Number(
-                                            movimiento.importe
+                                        {Math.abs(
+                                            Number(movimiento.importe)
                                         ).toFixed(2)} €
                                     </div>
 

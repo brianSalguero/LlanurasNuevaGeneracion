@@ -70,7 +70,7 @@ export default function DashboardPage() {
       }
 
       setSession(data.user);
-
+      await fetchIntegrantes();
       router.refresh();
     } catch {
       setError("Ha ocurrido un error.");
@@ -97,6 +97,7 @@ export default function DashboardPage() {
     const { data, error } = await supabase
       .from("integrantes")
       .select("*")
+      .eq("obsoleto", false)
       .neq("id", 15)
       .order("nombre");
 

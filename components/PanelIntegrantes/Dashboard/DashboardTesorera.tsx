@@ -21,6 +21,8 @@ type Pendiente = {
   imagen?: string | null;
   mesesPendientes: number;
   dineroPendiente: number;
+  obsoleto: boolean;
+  fecha_baja?: string | null;
 };
 
 const nombresMeses = [
@@ -103,7 +105,8 @@ export default function DashboardTesorera({
     const { data: cuotasData, error: errorCuotas } =
       await supabase
         .from("cuotas")
-        .select("importe");
+        .select("importe")
+        .or("cuota_perdonada.eq.false,cuota_perdonada.is.null");;
 
     if (errorMovimientos || errorCuotas) {
       console.error(
@@ -163,15 +166,20 @@ export default function DashboardTesorera({
     } = await supabase
       .from("integrantes")
       .select(
-        "id, nombre, apellido, imagen, inicio_cuotas, fecha_alta"
-      );
+        "id, nombre, apellido, imagen, inicio_cuotas, fecha_alta, obsoleto, fecha_baja"
+      )
+      .neq("id", 15);
 
     if (errorIntegrantes || !integrantesData) {
       console.error(errorIntegrantes);
       return;
     }
 
-    setTotalIntegrantes(integrantesData.length);
+    setTotalIntegrantes(
+      integrantesData.filter(
+        (integrante) => integrante.obsoleto === false
+      ).length
+    );
 
     // =========================
     // TODAS LAS CUOTAS
@@ -189,6 +197,7 @@ export default function DashboardTesorera({
         anio,
         importe,
         fecha,
+        cuota_perdonada,
         integrantes (
           nombre,
           apellido,
@@ -205,8 +214,11 @@ export default function DashboardTesorera({
     // TOTAL CUOTAS PAGADAS
     // =========================
 
-    setCuotasPagadas(cuotasData.length);
-
+    setCuotasPagadas(
+      cuotasData.filter(
+        (cuota) => cuota.cuota_perdonada !== true
+      ).length
+    );
     // =========================
     // CALCULAR DEUDA
     // =========================
@@ -357,9 +369,37 @@ export default function DashboardTesorera({
         anioInicio * 12 +
         (mesInicio - 1);
 
-      const indiceActual =
+      let indiceActual =
         anioActual * 12 +
         (mesActual - 1);
+
+      // Si el integrante está dado de baja,
+      // limitamos las cuotas hasta su último mes.
+      if (integrante.obsoleto === true) {
+
+        if (!integrante.fecha_baja) {
+          console.error(
+            "Integrante dado de baja sin fecha:",
+            integrante.id
+          );
+          return;
+        }
+
+        const fechaBaja = new Date(integrante.fecha_baja);
+
+        if (isNaN(fechaBaja.getTime())) {
+          console.error("Fecha de baja incorrecta:", integrante.id);
+          return;
+        }
+
+        const anioBaja = fechaBaja.getFullYear();
+        const mesBaja = fechaBaja.getMonth() + 1;
+
+        const indiceBaja =
+          anioBaja * 12 + (mesBaja - 1);
+
+        indiceActual = Math.min(indiceActual, indiceBaja);
+      }
 
       // -----------------------------------------
       // MESES QUE DEBERÍA HABER PAGADO
@@ -373,30 +413,26 @@ export default function DashboardTesorera({
       }
 
       // -----------------------------------------
-      // CUOTAS PAGADAS DESDE EL INICIO
+      // CUOTAS PAGADAS O PERDONADAS DESDE EL INICIO
       // -----------------------------------------
 
-      let cuotasPagadasDesdeInicio = 0;
+      const cuotasResueltasDesdeInicio = new Set<number>();
 
       cuotasPersona.forEach((cuota) => {
 
-        const anioCuota =
-          Number(cuota.anio);
-
-        const mesCuota =
-          Number(cuota.mes);
+        const anioCuota = Number(cuota.anio);
+        const mesCuota = Number(cuota.mes);
 
         const indiceCuota =
-          anioCuota * 12 +
-          (mesCuota - 1);
+          anioCuota * 12 + (mesCuota - 1);
 
-        // Solo contamos cuotas dentro
-        // del periodo correspondiente
+        // Contamos tanto las pagadas como las perdonadas
+        // dentro del periodo correspondiente
         if (
           indiceCuota >= indiceInicio &&
           indiceCuota <= indiceActual
         ) {
-          cuotasPagadasDesdeInicio++;
+          cuotasResueltasDesdeInicio.add(indiceCuota);
         }
 
       });
@@ -405,12 +441,11 @@ export default function DashboardTesorera({
       // DEUDA
       // -----------------------------------------
 
-      const mesesPendientes =
-        Math.max(
-          0,
-          mesesQueDebePagar -
-          cuotasPagadasDesdeInicio
-        );
+      const mesesPendientes = Math.max(
+        0,
+        mesesQueDebePagar -
+        cuotasResueltasDesdeInicio.size
+      );
 
       const dineroPendiente =
         mesesPendientes * 5;
@@ -428,6 +463,8 @@ export default function DashboardTesorera({
           imagen: integrante.imagen,
           mesesPendientes,
           dineroPendiente,
+          obsoleto: integrante.obsoleto === true,
+          fecha_baja: integrante.fecha_baja,
         });
 
       }
@@ -577,7 +614,9 @@ export default function DashboardTesorera({
       .from("integrantes")
       .select(
         "id, nombre, apellido, imagen, fecha_nacimiento"
-      );
+      )
+      .eq("obsoleto", false)
+      .neq("id", 15);
 
     if (error || !data) return;
 
@@ -934,7 +973,11 @@ export default function DashboardTesorera({
                     {persona.nombre}{" "}
                     {persona.apellido}
                   </p>
-
+                  {persona.obsoleto && (
+                    <span className="inline-block text-xs font-semibold bg-red-100 text-red-600 dark:bg-red-500/10 dark:text-red-400 px-2 py-1 rounded-md my-1">
+                      Dado de baja
+                    </span>
+                  )}
                   <p className="text-sm text-slate-500">
                     {persona.mesesPendientes}{" "}
                     {persona.mesesPendientes === 1
@@ -1030,15 +1073,14 @@ export default function DashboardTesorera({
                   </div>
 
                   <span
-                    className={`font-bold whitespace-nowrap ${
-                      movimiento.tipo ===
+                    className={`font-bold whitespace-nowrap ${movimiento.tipo ===
                       "ingreso"
-                        ? "text-green-600"
-                        : "text-red-500"
-                    }`}
+                      ? "text-green-600"
+                      : "text-red-500"
+                      }`}
                   >
                     {movimiento.tipo ===
-                    "ingreso"
+                      "ingreso"
                       ? "+"
                       : "-"}
                     {Number(
@@ -1071,7 +1113,7 @@ export default function DashboardTesorera({
           <div className="flex items-center justify-between mb-6">
 
             <h3 className="text-xl font-bold text-slate-800 dark:text-white">
-              Últimas cuotas cobradas
+              Últimas cuotas
             </h3>
 
             <button
@@ -1112,20 +1154,24 @@ export default function DashboardTesorera({
                   <p className="text-sm text-slate-500">
                     {cuota.fecha
                       ? new Date(
-                          cuota.fecha
-                        ).toLocaleDateString(
-                          "es-ES"
-                        )
+                        cuota.fecha
+                      ).toLocaleDateString(
+                        "es-ES"
+                      )
                       : "Sin fecha"}
                   </p>
 
                 </div>
 
-                <span className="font-bold text-green-600">
-                  {Number(
-                    cuota.importe
-                  ).toFixed(2)} €
-                </span>
+                {cuota.cuota_perdonada === true ? (
+                  <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm">
+                    Perdonada
+                  </span>
+                ) : (
+                  <span className="font-bold text-green-600">
+                    {Number(cuota.importe).toFixed(2)} €
+                  </span>
+                )}
 
               </div>
 
@@ -1370,15 +1416,14 @@ export default function DashboardTesorera({
                 </div>
 
                 <span
-                  className={`font-bold ${
-                    movimiento.tipo ===
+                  className={`font-bold ${movimiento.tipo ===
                     "ingreso"
-                      ? "text-green-600"
-                      : "text-red-500"
-                  }`}
+                    ? "text-green-600"
+                    : "text-red-500"
+                    }`}
                 >
                   {movimiento.tipo ===
-                  "ingreso"
+                    "ingreso"
                     ? "+"
                     : "-"}
                   {Number(
@@ -1451,20 +1496,24 @@ export default function DashboardTesorera({
                 <p className="text-xs text-slate-400 mt-1">
                   {cuota.fecha
                     ? new Date(
-                        cuota.fecha
-                      ).toLocaleDateString(
-                        "es-ES"
-                      )
+                      cuota.fecha
+                    ).toLocaleDateString(
+                      "es-ES"
+                    )
                     : "Sin fecha"}
                 </p>
 
               </div>
 
-              <span className="font-bold text-green-600 whitespace-nowrap">
-                {Number(
-                  cuota.importe
-                ).toFixed(2)} €
-              </span>
+              {cuota.cuota_perdonada === true ? (
+                <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm whitespace-nowrap">
+                  Perdonada
+                </span>
+              ) : (
+                <span className="font-bold text-green-600 whitespace-nowrap">
+                  {Number(cuota.importe).toFixed(2)} €
+                </span>
+              )}
 
             </div>
 

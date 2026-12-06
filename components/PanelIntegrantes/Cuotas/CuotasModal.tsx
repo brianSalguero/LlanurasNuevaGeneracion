@@ -16,7 +16,17 @@ type Cuota = {
     integrante_id: number;
     mes: number;
     anio: number;
+    cuota_perdonada: boolean | null;
 };
+type MesSeleccionado = {
+    mes: number;
+    cuota_perdonada: boolean;
+};
+
+type EstadoCuota =
+    | "pendiente"
+    | "pagada"
+    | "perdonada";
 
 type Props = {
     open: boolean;
@@ -25,7 +35,7 @@ type Props = {
     cuotas: Cuota[];
     onGuardar: (
         anio: number,
-        meses: number[]
+        meses: MesSeleccionado[]
     ) => Promise<void>;
 };
 
@@ -52,7 +62,7 @@ export default function CuotasModal({
     onGuardar,
 }: Props) {
 
-    const [seleccionados, setSeleccionados] = useState<number[]>([]);
+    const [seleccionados, setSeleccionados] = useState<MesSeleccionado[]>([]);
     const [guardando, setGuardando] = useState(false);
 
     const [anioSeleccionado, setAnioSeleccionado] = useState(
@@ -79,14 +89,14 @@ export default function CuotasModal({
 
 
     // =========================
-    // Cargar cuotas pagadas
+    // Cargar cuotas pagadas y perdonadas
     // =========================
 
     useEffect(() => {
 
         if (!integrante) return;
 
-        const pagados = cuotas
+        const cuotasRegistradas = cuotas
             .filter((c) => {
 
                 // Pertenece al integrante
@@ -121,9 +131,12 @@ export default function CuotasModal({
 
                 return true;
             })
-            .map((c) => c.mes);
+            .map((c) => ({
+                mes: c.mes,
+                cuota_perdonada: c.cuota_perdonada === true,
+            }));
 
-        setSeleccionados(pagados);
+        setSeleccionados(cuotasRegistradas);
 
     }, [
         integrante,
@@ -136,6 +149,20 @@ export default function CuotasModal({
 
     if (!open || !integrante) return null;
 
+    const obtenerEstadoMes = (mes: number): EstadoCuota => {
+
+        const cuota = seleccionados.find(
+            (c) => c.mes === mes
+        );
+
+        if (!cuota) {
+            return "pendiente";
+        }
+
+        return cuota.cuota_perdonada
+            ? "perdonada"
+            : "pagada";
+    };
 
     // =========================
     // Cambiar estado de un mes
@@ -143,10 +170,10 @@ export default function CuotasModal({
 
     const toggleMes = (mes: number) => {
 
-        /*
-         * No permitimos modificar meses anteriores
-         * al inicio de cuotas.
-         */
+        // Evitar cambios mientras se está guardando
+        if (guardando) return;
+
+        // No permitir meses anteriores al inicio de cuotas
         const mesDeshabilitado =
             anioSeleccionado < anioInicioCuotas ||
             (
@@ -156,28 +183,71 @@ export default function CuotasModal({
 
         if (mesDeshabilitado) return;
 
-        if (seleccionados.includes(mes)) {
+        setSeleccionados((prev) => {
 
-            setSeleccionados((prev) =>
-                prev.filter((m) => m !== mes)
+            const cuota = prev.find(
+                (c) => c.mes === mes
             );
 
-        } else {
+            // PENDIENTE -> PAGADA
+            if (!cuota) {
 
-            setSeleccionados((prev) => [
-                ...prev,
-                mes,
-            ]);
+                return [
+                    ...prev,
+                    {
+                        mes,
+                        cuota_perdonada: false,
+                    },
+                ];
 
-        }
+            }
+
+            // PAGADA -> PERDONADA
+            if (!cuota.cuota_perdonada) {
+
+                return prev.map((c) =>
+                    c.mes === mes
+                        ? {
+                            ...c,
+                            cuota_perdonada: true,
+                        }
+                        : c
+                );
+
+            }
+
+            // PERDONADA -> PENDIENTE
+            return prev.filter(
+                (c) => c.mes !== mes
+            );
+
+        });
+
     };
 
+    // Número de cuotas realmente pagadas
+    const totalPagadas = seleccionados.filter(
+        (c) => !c.cuota_perdonada
+    ).length;
+
+    // Número de cuotas perdonadas
+    const totalPerdonadas = seleccionados.filter(
+        (c) => c.cuota_perdonada
+    ).length;
+
+    // Dinero realmente abonado
+    const totalAbonado = totalPagadas * 5;
+
+    // Importe que se ha perdonado
+    const totalPerdonado = totalPerdonadas * 5;
 
     // =========================
     // Guardar
     // =========================
 
     const guardar = async () => {
+
+        if (guardando) return;
 
         setGuardando(true);
 
@@ -189,6 +259,13 @@ export default function CuotasModal({
             );
 
             onClose();
+
+        } catch (error) {
+
+            console.error(
+                "Error guardando las cuotas:",
+                error
+            );
 
         } finally {
 
@@ -228,7 +305,7 @@ export default function CuotasModal({
     return (
         <div className="fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-4">
 
-            <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-slate-900 shadow-2xl">
+            <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 shadow-2xl">
 
                 {/* ================= HEADER ================= */}
 
@@ -268,6 +345,7 @@ export default function CuotasModal({
                     </div>
 
                     <button
+                        disabled={guardando}
                         onClick={onClose}
                         className="text-3xl leading-none text-slate-500 hover:text-red-500 transition"
                     >
@@ -292,6 +370,7 @@ export default function CuotasModal({
                             </p>
 
                             <select
+                                disabled={guardando}
                                 value={anioSeleccionado}
                                 onChange={(e) =>
                                     setAnioSeleccionado(
@@ -327,15 +406,31 @@ export default function CuotasModal({
                         </div>
 
 
-                        <div className="text-right">
+                        <div className="flex flex-col sm:flex-row gap-3 sm:gap-6 text-right">
 
-                            <p className="text-sm text-slate-500">
-                                Total abonado
-                            </p>
+                            <div>
 
-                            <p className="text-2xl font-bold text-green-600">
-                                {seleccionados.length * 5} €
-                            </p>
+                                <p className="text-sm text-slate-500">
+                                    Total abonado
+                                </p>
+
+                                <p className="text-2xl font-bold text-green-600">
+                                    {totalAbonado.toFixed(2)} €
+                                </p>
+
+                            </div>
+
+                            <div>
+
+                                <p className="text-sm text-slate-500">
+                                    Total perdonado
+                                </p>
+
+                                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                                    {totalPerdonado.toFixed(2)} €
+                                </p>
+
+                            </div>
 
                         </div>
 
@@ -344,65 +439,90 @@ export default function CuotasModal({
 
                     {/* ================= MESES ================= */}
 
-                    <div className="grid grid-cols-3 md:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-3 md:grid-cols-4 gap-3 md:gap-4">
 
                         {meses.map((mes) => {
 
                             const deshabilitado =
                                 anioSeleccionado < anioInicioCuotas ||
                                 (
-                                    anioSeleccionado ===
-                                    anioInicioCuotas &&
+                                    anioSeleccionado === anioInicioCuotas &&
                                     mes.id < mesInicioCuotas
                                 );
 
-                            const pagada =
-                                seleccionados.includes(mes.id);
+                            const estado = obtenerEstadoMes(mes.id);
 
+                            const estilos =
+                                deshabilitado
+                                    ? `
+                    bg-slate-200
+                    dark:bg-slate-800
+                    text-slate-400
+                    border-transparent
+                    cursor-not-allowed
+                `
+                                    : estado === "pagada"
+                                        ? `
+                        bg-green-500
+                        border-green-500
+                        text-white
+                    `
+                                        : estado === "perdonada"
+                                            ? `
+                            bg-blue-500
+                            border-blue-500
+                            text-white
+                        `
+                                            : `
+                            bg-white
+                            dark:bg-slate-900
+                            border-slate-300
+                            dark:border-slate-700
+                            text-slate-700
+                            dark:text-white
+                            hover:border-amber-500
+                        `;
+
+                            const textoEstado =
+                                deshabilitado
+                                    ? "No corresponde"
+                                    : estado === "pagada"
+                                        ? "Pagada"
+                                        : estado === "perdonada"
+                                            ? "Perdonada"
+                                            : "Pendiente";
 
                             return (
 
                                 <button
                                     key={mes.id}
-                                    disabled={deshabilitado}
-                                    onClick={() =>
-                                        toggleMes(mes.id)
-                                    }
+                                    type="button"
+                                    disabled={deshabilitado || guardando}
+                                    onClick={() => toggleMes(mes.id)}
                                     className={`
-                                        h-20
-                                        rounded-2xl
-                                        font-semibold
-                                        transition
-                                        border-2
-
-                                        ${
-                                            deshabilitado
-                                                ? `
-                                                    bg-slate-200
-                                                    dark:bg-slate-800
-                                                    text-slate-400
-                                                    border-transparent
-                                                    cursor-not-allowed
-                                                `
-                                                : pagada
-                                                    ? `
-                                                        bg-green-500
-                                                        border-green-500
-                                                        text-white
-                                                    `
-                                                    : `
-                                                        bg-white
-                                                        dark:bg-slate-900
-                                                        border-slate-300
-                                                        dark:border-slate-700
-                                                        hover:bg-amber-500
-                                                        hover:border-amber-500
-                                                        hover:text-white
-                                                    `
-                                        }
-                                    `}
+                    h-20
+                    rounded-2xl
+                    font-semibold
+                    transition
+                    border-2
+                    flex
+                    flex-col
+                    items-center
+                    justify-center
+                    gap-1
+                    disabled:cursor-not-allowed
+                    ${estilos}
+                `}
                                 >
-                                    {mes.nombre}
+
+                                    <span className="text-sm md:text-base">
+                                        {mes.nombre}
+                                    </span>
+
+                                    <span className="text-[10px] md:text-xs opacity-80">
+                                        {textoEstado}
+                                    </span>
+
                                 </button>
 
                             );
@@ -411,6 +531,35 @@ export default function CuotasModal({
 
                     </div>
 
+                    {/* Leyenda de estados */}
+                    <div className="flex flex-wrap justify-center gap-4 mt-5 text-xs">
+
+                        <div className="flex items-center gap-2">
+                            <span className="w-3 h-3 rounded-full bg-green-500" />
+                            <span>Pagada</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <span className="w-3 h-3 rounded-full bg-blue-500" />
+                            <span>Perdonada</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <span className="w-3 h-3 rounded-full border border-slate-400" />
+                            <span>Pendiente</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <span className="w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-700" />
+                            <span>No corresponde</span>
+                        </div>
+
+                    </div>
+
+                    <p className="mt-4 text-xs text-center text-slate-500">
+                        Pulsa sobre un mes para cambiar su estado:
+                        pendiente, pagada o perdonada.
+                    </p>
 
                     {/* ================= INFORMACIÓN ================= */}
 
@@ -436,6 +585,7 @@ export default function CuotasModal({
                 <div className="flex justify-end gap-4 border-t border-slate-200 dark:border-slate-800 p-6">
 
                     <button
+                        disabled={guardando}
                         onClick={onClose}
                         className="px-6 py-3 rounded-xl bg-slate-200 dark:bg-slate-800"
                     >

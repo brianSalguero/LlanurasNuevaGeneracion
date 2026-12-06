@@ -63,18 +63,20 @@ export default function Dashboard({ session }: DashboardProps) {
   const fetchIntegrantes = async () => {
     const { data, error } = await supabase
       .from("integrantes")
-      .select("sexo");
+      .select("sexo")
+      .eq("obsoleto", false)
+      .neq("id", 15);
 
     if (error || !data) return;
 
-    setTotalIntegrantes(data.length - 1);
+    setTotalIntegrantes(data.length);
 
     setTotalHombres(
       data.filter((i) => i.sexo === "Hombre").length
     );
 
     setTotalMujeres(
-      data.filter((i) => i.sexo === "Mujer").length - 1
+      data.filter((i) => i.sexo === "Mujer").length
     );
   };
 
@@ -88,7 +90,8 @@ export default function Dashboard({ session }: DashboardProps) {
     // Obtener cuotas pagadas
     const { data: cuotas, error: errorCuotas } = await supabase
       .from("cuotas")
-      .select("importe");
+      .select("importe")
+      .eq("cuota_perdonada", false);
 
     if (errorMovimientos || errorCuotas) return;
 
@@ -152,7 +155,7 @@ export default function Dashboard({ session }: DashboardProps) {
     // Obtener todas las cuotas pagadas por el integrante
     const { data: cuotasPagadas, error: errorCuotas } = await supabase
       .from("cuotas")
-      .select("mes, anio")
+      .select("mes, anio, cuota_perdonada")
       .eq("integrante_id", session.id);
 
     if (errorCuotas) {
@@ -175,14 +178,24 @@ export default function Dashboard({ session }: DashboardProps) {
     /*
      * Última cuota pagada
      */
+    /*
+ * Última cuota registrada (pagada o perdonada)
+ */
     const ultimaCuota =
       cuotasOrdenadas.length > 0
         ? cuotasOrdenadas[0]
         : null;
 
-    if (ultimaCuota) {
+    /*
+     * Última cuota realmente pagada
+     */
+    const ultimaCuotaPagada = cuotasOrdenadas.find(
+      (cuota) => cuota.cuota_perdonada !== true
+    );
+
+    if (ultimaCuotaPagada) {
       setUltimoPago(
-        `${nombresMeses[ultimaCuota.mes - 1]} ${ultimaCuota.anio}`
+        `${nombresMeses[ultimaCuotaPagada.mes - 1]} ${ultimaCuotaPagada.anio}`
       );
     } else {
       setUltimoPago("Sin pagos");
@@ -287,14 +300,19 @@ export default function Dashboard({ session }: DashboardProps) {
      * DEUDA
      * ==========================================
      */
+    const totalResueltas = new Set(
+      cuotasValidas.map(
+        (cuota) => `${cuota.anio}-${cuota.mes}`
+      )
+    ).size;
 
-    const totalPagadas = cuotasValidas.length;
-
+    // Calcular los meses pendientes
     const mesesPendientes = Math.max(
       0,
-      mesesEsperados - totalPagadas
+      mesesEsperados - totalResueltas
     );
 
+    // Calcular la deuda total
     setDeuda(mesesPendientes * 5);
   };
 
@@ -314,7 +332,7 @@ export default function Dashboard({ session }: DashboardProps) {
   const fetchUltimasCuotas = async () => {
     const { data, error } = await supabase
       .from("cuotas")
-      .select("id, mes, anio, importe, fecha")
+      .select("id, mes, anio, importe, fecha, cuota_perdonada")
       .eq("integrante_id", session.id)
       .order("anio", { ascending: false })
       .order("mes", { ascending: false })
@@ -385,7 +403,9 @@ export default function Dashboard({ session }: DashboardProps) {
   const fetchCumpleanios = async () => {
     const { data, error } = await supabase
       .from("integrantes")
-      .select("id, nombre, apellido, imagen, fecha_nacimiento");
+      .select("id, nombre, apellido, imagen, fecha_nacimiento")
+      .eq("obsoleto", false)
+      .neq("id", 15);
 
     if (error || !data) return;
 
@@ -688,7 +708,7 @@ export default function Dashboard({ session }: DashboardProps) {
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-xl font-bold text-slate-800 dark:text-white">
-              Últimas cuotas pagadas
+              Últimas cuotas
             </h3>
 
             <button
@@ -731,9 +751,15 @@ export default function Dashboard({ session }: DashboardProps) {
                   </p>
                 </div>
 
-                <span className="font-bold text-green-600">
-                  {Number(cuota.importe).toFixed(2)} €
-                </span>
+                {cuota.cuota_perdonada === true ? (
+                  <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm">
+                    Perdonada
+                  </span>
+                ) : (
+                  <span className="font-bold text-green-600">
+                    {Number(cuota.importe).toFixed(2)} €
+                  </span>
+                )}
               </div>
             ))}
 
@@ -950,9 +976,15 @@ export default function Dashboard({ session }: DashboardProps) {
                 </p>
               </div>
 
-              <span className="font-bold text-green-600">
-                {Number(cuota.importe).toFixed(2)} €
-              </span>
+              {cuota.cuota_perdonada === true ? (
+                <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-500/10 px-3 py-1 rounded-lg text-sm">
+                  Perdonada
+                </span>
+              ) : (
+                <span className="font-bold text-green-600">
+                  {Number(cuota.importe).toFixed(2)} €
+                </span>
+              )}
             </div>
           ))}
 

@@ -30,7 +30,8 @@ export default function Conocenos() {
 
     const { data, error } = await supabase
       .from('integrantes')
-      .select('*')
+      .select('id, nombre, apellido, rol, imagen, instagram, facebook, tiktok')
+      .eq('obsoleto', false)
       .order('created_at', { ascending: true });
 
     if (data) {

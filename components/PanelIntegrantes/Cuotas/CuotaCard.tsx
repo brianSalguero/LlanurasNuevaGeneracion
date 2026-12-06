@@ -13,12 +13,14 @@ type Integrante = {
 type Props = {
     integrante: Integrante;
     cuotasPagadas: number;
+    cuotasPerdonadas: number;
     onClick: () => void;
 };
 
 export default function CuotaCard({
     integrante,
     cuotasPagadas,
+    cuotasPerdonadas,
     onClick,
 }: Props) {
 
@@ -81,23 +83,42 @@ export default function CuotaCard({
      * Evitamos que el número de cuotas pagadas
      * supere el número de cuotas que corresponden.
      */
+    // Cuotas realmente pagadas
     const cuotasPagadasValidas = Math.min(
         cuotasPagadas,
         numMeses
     );
 
+    // Cuotas perdonadas
+    const cuotasPerdonadasValidas = Math.min(
+        cuotasPerdonadas,
+        numMeses - cuotasPagadasValidas
+    );
+
+    // Total de cuotas resueltas
+    const cuotasResueltas =
+        cuotasPagadasValidas + cuotasPerdonadasValidas;
+
     /*
      * Porcentaje de progreso.
      */
-    const porcentaje =
+    // Porcentaje de cuotas pagadas
+    const porcentajePagadas =
         numMeses > 0
             ? (cuotasPagadasValidas / numMeses) * 100
+            : 0;
+
+    // Porcentaje de cuotas perdonadas
+    const porcentajePerdonadas =
+        numMeses > 0
+            ? (cuotasPerdonadasValidas / numMeses) * 100
             : 0;
 
     /*
      * Importe total pagado.
      */
     const totalAbonado = cuotasPagadasValidas * 5;
+    const totalPerdonado = cuotasPerdonadasValidas * 5;
 
     return (
         <button
@@ -196,11 +217,11 @@ export default function CuotaCard({
                 <div className="flex justify-between text-sm text-slate-500 mb-2">
 
                     <span>
-                        Cuotas pagadas
+                        Cuotas resueltas
                     </span>
 
                     <span>
-                        {cuotasPagadasValidas}/{numMeses}
+                        {cuotasResueltas}/{numMeses}
                     </span>
 
                 </div>
@@ -209,22 +230,45 @@ export default function CuotaCard({
                 {/* Barra de progreso */}
                 <div
                     className="
-                        w-full
-                        h-2.5
-                        md:h-3
-                        rounded-full
-                        bg-slate-200
-                        dark:bg-slate-700
-                        overflow-hidden
-                    "
+        w-full
+        h-2.5
+        md:h-3
+        rounded-full
+        bg-slate-200
+        dark:bg-slate-700
+        overflow-hidden
+        flex
+    "
                 >
 
+                    {/* Cuotas pagadas */}
                     <div
                         className="h-full bg-green-500 transition-all"
                         style={{
-                            width: `${porcentaje}%`,
+                            width: `${porcentajePagadas}%`,
                         }}
                     />
+
+                    {/* Cuotas perdonadas */}
+                    <div
+                        className="h-full bg-blue-500 transition-all"
+                        style={{
+                            width: `${porcentajePerdonadas}%`,
+                        }}
+                    />
+
+                </div>
+
+                {/* Leyenda de cuotas */}
+                <div className="flex flex-wrap justify-between gap-2 mt-3 text-xs">
+
+                    <span className="text-green-600 dark:text-green-400 font-semibold">
+                        {cuotasPagadasValidas} pagadas
+                    </span>
+
+                    <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                        {cuotasPerdonadasValidas} perdonadas
+                    </span>
 
                 </div>
 
@@ -250,6 +294,18 @@ export default function CuotaCard({
 
                         <p className="text-2xl font-bold text-green-600">
                             {totalAbonado.toFixed(2)} €
+                        </p>
+
+                    </div>
+
+                    <div>
+
+                        <p className="text-xs text-slate-500">
+                            Total perdonado
+                        </p>
+
+                        <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                            {totalPerdonado.toFixed(2)} €
                         </p>
 
                     </div>
